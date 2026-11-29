@@ -61,6 +61,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -394,23 +395,18 @@ class LLMAlertAssessor:
 
     Args:
         api_key: OpenAI API key (os.environ["OPENAI_API_KEY"]).
-        model: Default "gpt-5.4" (frontier — user decision v0.4.6, 2026-04-23).
-            EMERGENCY frequency ~2/day × monthly cost < $0.30, so the cost gap
-            is negligible, and the frontier model judges borderline
-            market-impact cases more accurately than mini. If cost-saving is needed, downgrade
-            to "gpt-5.4-mini".
-        request_timeout_s: Default 20s. Directly affects alert email latency —
-            too long delays the email to the user. The frontier model can be
-            1~2s slower than mini, so monitor whether the timeout buffer
-            stays sufficient.
+        model: Default "gpt-6.2-sol" (user decision v0.8.27, 2026-11-29).
+            Two generations newer than "gpt-5.4" while also cheaper per token
+            ($2/$10 vs $2.5/$15 per 1M tokens).
+        request_timeout_s: Default 30s, leaving headroom for reasoning tokens.
     """
 
     def __init__(
         self,
         *,
         api_key: str | None = None,
-        model: str = "gpt-5.4",
-        request_timeout_s: float = 20.0,
+        model: str = "gpt-6.2-sol",
+        request_timeout_s: float = 30.0,
     ) -> None:
         self._api_key = api_key
         self._model = model
@@ -501,12 +497,18 @@ class LLMAlertAssessor:
             {"role": "user", "content": user_text},
         ]
 
+        # GPT-6 reasoning models reject custom temperature; use reasoning_effort.
+        extra_kwargs: dict[str, Any] = (
+            {"reasoning_effort": "medium", "max_completion_tokens": 4096}
+            if self._model.startswith(("gpt-6", "o"))
+            else {"temperature": 0.2}
+        )
         response = await asyncio.wait_for(
             self._client.chat.completions.create(  # type: ignore[union-attr]
                 model=self._model,
                 messages=messages,
                 response_format={"type": "json_object"},
-                temperature=0.2,
+                **extra_kwargs,
             ),
             timeout=self._timeout_s + 5.0,
         )

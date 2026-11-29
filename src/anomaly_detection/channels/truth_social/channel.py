@@ -82,7 +82,7 @@ class TruthSocialChannel(Channel):
         scorer: TruthSocialLLMScorer (DI). None → create with reference_db + api_key.
         reference_db: pre-load()/precomputed ReferenceDB. None → default.
         openai_api_key: used by both scorer + ref_db embedding. None → env.
-        model: LLM model name (default gpt-5.4).
+        model: LLM model name (default gpt-6.2-sol).
         raw_store: optional — RawStore. When present, persist raw payload per post.
         poll_interval_s: polling interval (default 300 = 5 min).
         sticky_window_s: ChannelSignal validity window (default 1800 = 30 min).
@@ -108,7 +108,7 @@ class TruthSocialChannel(Channel):
         scorer: TruthSocialLLMScorer | None = None,
         reference_db: TruthSocialReferenceDB | None = None,
         openai_api_key: str | None = None,
-        model: str = "gpt-5.4",
+        model: str = "gpt-6.2-sol",
         raw_store: RawStore | None = None,
         poll_interval_s: float = _DEFAULT_POLL_INTERVAL_S,
         sticky_window_s: float = _DEFAULT_STICKY_WINDOW_S,

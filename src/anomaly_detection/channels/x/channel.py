@@ -111,8 +111,8 @@ class XChannel(Channel):
                             (project_root/config/x_keywords.yaml).
         few_shot_yaml_path: path to config/x_few_shot.yaml. None → default.
         openai_api_key: OpenAI key. None → env OPENAI_API_KEY.
-        model: GPT model name (default "gpt-5.4-mini" — enough for classification
-               and ~3.3x cheaper than frontier. Promote to "gpt-5.4" if accuracy is insufficient).
+        model: GPT model name (default "gpt-6.1-terra" — strong visual reasoning
+               for chart/on-chain screenshots at $1/$5 per 1M tokens).
         raw_store: optional. None → do not store raw payloads.
         poll_interval_s: polling interval seconds (default 600 = 10 min).
         sticky_window_s: signal valid-window seconds (default 1800 = 30 min).
@@ -134,7 +134,7 @@ class XChannel(Channel):
         keywords_yaml_path: str | Path | None = None,
         few_shot_yaml_path: str | Path | None = None,
         openai_api_key: str | None = None,
-        model: str = "gpt-5.4-mini",
+        model: str = "gpt-6.1-terra",
         raw_store: RawStore | None = None,
         poll_interval_s: float = _DEFAULT_POLL_INTERVAL_S,
         sticky_window_s: float = _DEFAULT_STICKY_WINDOW_S,

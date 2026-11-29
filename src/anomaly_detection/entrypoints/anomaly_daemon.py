@@ -355,11 +355,9 @@ class AnomalyDaemon:
         if openai_key_for_llm:
             self.llm_alert_assessor = LLMAlertAssessor(
                 api_key=openai_key_for_llm,
-                # P11(b).5 v0.4.6 — promote to frontier (user decision 2026-04-23):
-                # EMERGENCY frequency is low (~2/day) so monthly cost diff < $0.20.
-                # Better reasoning on borderline insider cases than mini, and
-                # the comparison reasoning against 6 historical events is more refined.
-                model="gpt-5.4",
+                # v0.8.27 (user decision 2026-11-29): upgrade gpt-5.4 → gpt-6.2-sol.
+                # Two generations newer while also cheaper ($2/$10 per 1M tokens).
+                model="gpt-6.2-sol",
             )
         else:
             logger.warning(
@@ -676,7 +674,7 @@ class AnomalyDaemon:
                     "channel_registered",
                     channel=CHANNEL_TRUTH_SOCIAL,
                     accounts=len(ts_accounts),
-                    model="gpt-5.4",
+                    model="gpt-6.2-sol",
                 )
         else:
             logger.info("channel_disabled", channel=CHANNEL_TRUTH_SOCIAL)

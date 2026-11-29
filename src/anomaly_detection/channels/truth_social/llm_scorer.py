@@ -52,7 +52,7 @@ Score → Tier mapping (user decision, threshold updated 2026-06-16):
 Env vars / config:
 
   · OPENAI_API_KEY (required; missing disables the channel entirely)
-  · Model: default "gpt-5.4" (one notch above X channel — Trump posts are
+  · Model: default "gpt-6.2-sol" (one notch above X channel — Trump posts are
     longer in context with more policy nuance than X. Cost diff is negligible).
 """
 
@@ -95,7 +95,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = "gpt-5.4"
+_DEFAULT_MODEL = "gpt-6.2-sol"
 _DEFAULT_TIMEOUT_S = 30.0
 _DEFAULT_CACHE_TTL_S = 3600.0  # post_id cache: 1h
 
@@ -298,7 +298,7 @@ class TruthSocialLLMScorer:
     Args:
         reference_db: pre-loaded TruthSocialReferenceDB instance.
         api_key: OpenAI API key. None → env OPENAI_API_KEY.
-        model: GPT model name (default "gpt-5.4").
+        model: GPT model name (default "gpt-6.2-sol").
         top_k_references: number of references to embed in the prompt (default 5).
         timeout_s: API timeout.
         cache_ttl_s: post_id result cache TTL.
@@ -432,6 +432,13 @@ class TruthSocialLLMScorer:
             post.post_id, self._model, len(references),
         )
 
+        # Reasoning models (gpt-6 family) count reasoning tokens inside
+        # max_completion_tokens, so raise the cap from 600 to 4096 to avoid truncation.
+        extra_kwargs: dict[str, Any] = (
+            {"reasoning_effort": "medium", "max_completion_tokens": 4096}
+            if self._model.startswith(("gpt-6", "o"))
+            else {"max_completion_tokens": 600}
+        )
         resp = await client.chat.completions.create(
             model=self._model,
             response_format={"type": "json_object"},
@@ -439,12 +446,14 @@ class TruthSocialLLMScorer:
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
-            max_completion_tokens=600,
+            **extra_kwargs,
         )
 
         raw = resp.choices[0].message.content or ""
         try:
             data = json.loads(raw)
+            if isinstance(data, dict):
+                data = {k: v for k, v in data.items() if v is not None}
             return MarketImpactScore.model_validate(data)
         except (json.JSONDecodeError, ValidationError) as e:
             logger.error(

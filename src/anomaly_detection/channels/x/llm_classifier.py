@@ -48,7 +48,7 @@ Example usage (in test / channel.py):
 
     classifier = LLMClassifier(
         few_shot_yaml_path="config/x_few_shot.yaml",
-        model="gpt-5.4-mini",
+        model="gpt-6.1-terra",
         api_key=os.environ["OPENAI_API_KEY"],
     )
     classification = await classifier.classify(post)
@@ -161,12 +161,12 @@ _DIRECTION_MAP: dict[str, Direction] = {
 # Main class
 # =====================================================================
 class LLMClassifier:
-    """Classify an X post via GPT-5.4-mini → convert to ChannelSignal.
+    """Classify an X post via GPT-6.1-terra → convert to ChannelSignal.
 
     Args:
         few_shot_yaml_path: path to config/x_few_shot.yaml.
-        model: OpenAI model name (default "gpt-5.4-mini" — ~3.3x cheaper than
-               frontier. Promote to "gpt-5.4" for more accurate classification).
+        model: OpenAI model name (default "gpt-6.1-terra" — strong visual reasoning
+               for chart/on-chain screenshots at $1/$5 per 1M tokens).
         api_key: OpenAI API key (typically from the OPENAI_API_KEY env var).
         cache_ttl_seconds: TTL to prevent reprocessing the same post_id (default 3600 = 1h).
         request_timeout_s: API call timeout (default 30s).
@@ -181,7 +181,7 @@ class LLMClassifier:
         self,
         *,
         few_shot_yaml_path: str | Path,
-        model: str = "gpt-5.4-mini",
+        model: str = "gpt-6.1-terra",
         api_key: str | None = None,
         cache_ttl_seconds: float = 3600.0,
         request_timeout_s: float = 30.0,
@@ -361,13 +361,19 @@ class LLMClassifier:
             self._model, post.get("id"), post.get("user"), len(messages),
         )
 
-        # Force response_format=json_object → always JSON
+        # Force response_format=json_object → always JSON.
+        # GPT-6 reasoning models reject custom temperature; use reasoning_effort="low".
+        extra_kwargs: dict[str, Any] = (
+            {"reasoning_effort": "low", "max_completion_tokens": 2048}
+            if self._model.startswith(("gpt-6", "o"))
+            else {"temperature": 0.2}
+        )
         response = await asyncio.wait_for(
             self._client.chat.completions.create(
                 model=self._model,
                 messages=messages,
                 response_format={"type": "json_object"},
-                temperature=0.2,   # prefer deterministic classification
+                **extra_kwargs,
             ),
             timeout=self._timeout_s + 5.0,   # safety net
         )
@@ -382,6 +388,11 @@ class LLMClassifier:
         except json.JSONDecodeError as e:
             logger.warning("LLMClassifier: JSON parse failed: %s — raw=%s", e, raw_json[:200])
             return self._safe_fallback(reason="json_parse_error")
+
+        # Strip explicit `null` values (e.g. `"is_pre_event": null`) so Pydantic
+        # field defaults (False / [] / "") apply cleanly.
+        if isinstance(data, dict):
+            data = {k: v for k, v in data.items() if v is not None}
 
         try:
             return LLMClassification(**data)
