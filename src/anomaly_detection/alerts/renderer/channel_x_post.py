@@ -327,18 +327,17 @@ def render_channel_x_thread(
     # CME / Hyperliquid: keep UP / DOWN (futures/crypto convention).
     direction_str = _x_direction_label(signal.channel, signal.direction.value)
 
-    # ── Build header (insert cashtag when available) ────────────────────
+    # ── Build header (insert cashtag when available; avoid duplicate ticker) ──
+    # e.g. CME `CL`          → `$CL WTI Crude Oil`
+    #      Hyperliquid `ETH` → `$ETH` (avoid `$ETH ETH` duplication)
     cashtag = _cashtag_for_signal(signal.channel, signal.symbol)
-    if cashtag:
-        header = (
-            f"{channel_label} | {cashtag} {pretty} "
-            f"| {direction_str} {signal.score:.2f}"
-        )
+    if cashtag and pretty.strip().split("-", 1)[0].upper() == cashtag.lstrip("$").upper():
+        symbol_part = cashtag
+    elif cashtag:
+        symbol_part = f"{cashtag} {pretty}"
     else:
-        header = (
-            f"{channel_label} | {pretty} "
-            f"| {direction_str} {signal.score:.2f}"
-        )
+        symbol_part = pretty
+    header = f"{channel_label} | {symbol_part} | {direction_str} {signal.score:.2f}"
 
     detector_lines = _render_detector_lines(signal.reason_codes)
     analysis = _render_analysis(signal.reason_codes)
@@ -480,12 +479,37 @@ def _pretty_polymarket_slug(slug: str, max_len: int = 60) -> str:
     return pretty
 
 
+# CME contract suffix pattern (month code + year digits, or TradingView `1!`).
+_RE_CME_CONTRACT_SUFFIX = re.compile(r"^(?:[FGHJKMNQUVXZ]\d{1,4}|\d+!)$")
+
+
+def _extract_cme_root(symbol: str) -> str:
+    """`CL` / `BZQ5` / `CLM26` / `CL1!` → CME root (`CL`, `BZ`...), or `""`.
+
+    The 24/7 `CMEInsiderScanner` emits bare 2-letter roots (`CL`, `BZ`), while
+    TradingView/legacy paths may pass contract codes (`BZQ5`). Validate the
+    suffix format so slugs from other channels (`escalation_in_strait`,
+    `clean-energy-...`) never accidentally match by their first two letters.
+    """
+    s = (symbol or "").strip().upper()
+    if not s:
+        return ""
+    if s in _SYMBOL_FRIENDLY:
+        return s
+    for root_len in (2, 1):
+        if len(s) > root_len:
+            root, suffix = s[:root_len], s[root_len:]
+            if root in _SYMBOL_FRIENDLY and _RE_CME_CONTRACT_SUFFIX.match(suffix):
+                return root
+    return ""
+
+
 def _cashtag_for_signal(channel: str, symbol: str) -> str:
     """Channel + instrument → FinTwit cashtag (e.g. `$BZ`), or empty string.
 
     Args:
         channel: signal.channel ("cme" / "hyperliquid" / "polymarket" / "x").
-        symbol:  raw symbol (e.g. `BZQ5`, `BTC-USD`, `us-x-iran-...`).
+        symbol:  raw symbol (e.g. `CL`, `BZQ5`, `BTC-USD`, `us-x-iran-...`).
 
     Returns:
         e.g. `$BZ`, `$BTC`. Return an empty string when no mapping exists, which
@@ -497,12 +521,10 @@ def _cashtag_for_signal(channel: str, symbol: str) -> str:
         return ""
 
     if channel == "cme":
-        # `BZQ5` → root=`BZ` → `$BZ`
-        for root_len in (2, 1):
-            if len(s) > root_len:
-                root = s[:root_len]
-                if root in _CASHTAG_BY_CME_ROOT:
-                    return f"${_CASHTAG_BY_CME_ROOT[root]}"
+        # `CL` / `BZQ5` → root=`CL` / `BZ` → `$CL` / `$BZ`
+        root = _extract_cme_root(s)
+        if root in _CASHTAG_BY_CME_ROOT:
+            return f"${_CASHTAG_BY_CME_ROOT[root]}"
         return ""
 
     if channel == "hyperliquid":
@@ -539,14 +561,10 @@ def _hashtag_line_for_signal(
     tags: list[str] = []
 
     if channel == "cme":
-        s = (symbol or "").strip().upper()
-        for root_len in (2, 1):
-            if len(s) > root_len:
-                root = s[:root_len]
-                tag = _HASHTAG_PER_CME_ROOT.get(root)
-                if tag:
-                    tags.append(tag)
-                    break
+        root = _extract_cme_root(symbol)
+        tag = _HASHTAG_PER_CME_ROOT.get(root)
+        if tag:
+            tags.append(tag)
     else:
         tag = _HASHTAG_PER_CHANNEL.get(channel)
         if tag:
@@ -600,7 +618,7 @@ def _format_truth_social_tickers(raw: str) -> str:
 
 
 def _pretty_symbol(symbol: str) -> str:
-    """`BZQ5` → `Brent Crude Oil`. Unknown values remain raw.
+    """`CL` / `BZQ5` → `WTI Crude Oil` / `Brent Crude Oil`. Unknown values remain raw.
 
     This targets external X users, so ticker codes (BZQ5) are not exposed.
     Internal operators / Email / Telegram use a separate layout with raw symbols.
@@ -610,17 +628,14 @@ def _pretty_symbol(symbol: str) -> str:
     s = (symbol or "").strip().upper()
     if not s:
         return symbol
-    for root_len in (2, 1):
-        if len(s) > root_len:
-            root = s[:root_len]
-            label = _SYMBOL_FRIENDLY.get(root)
-            if label:
-                return label
+    root = _extract_cme_root(s)
+    if root:
+        return _SYMBOL_FRIENDLY[root]
     return _short_symbol(s, max_len=44)
 
 
 def _symbol_with_friendly(symbol: str) -> str:
-    """`BZQ5` → `BZQ5 (Brent Crude Oil)`, only when _SYMBOL_FRIENDLY maps it.
+    """`CL` / `BZQ5` → `CL (WTI Crude Oil)` / `BZQ5 (Brent Crude Oil)`.
 
     For Email / Telegram operators: on channels where exposing tickers is OK,
     enrich with the friendly name in parentheses. Keep raw when there is no
@@ -632,13 +647,9 @@ def _symbol_with_friendly(symbol: str) -> str:
     s = (symbol or "").strip()
     if not s:
         return symbol
-    upper = s.upper()
-    for root_len in (2, 1):
-        if len(upper) > root_len:
-            root = upper[:root_len]
-            label = _SYMBOL_FRIENDLY.get(root)
-            if label:
-                return f"{s} ({label})"
+    root = _extract_cme_root(s)
+    if root:
+        return f"{s} ({_SYMBOL_FRIENDLY[root]})"
     return s
 
 

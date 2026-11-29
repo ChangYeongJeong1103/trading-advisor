@@ -399,22 +399,17 @@ class ChannelAlertDispatcher:
                     x_alert_id = alert_id or (
                         f"{channel_name}-{sig.symbol}-{sig.ts.strftime('%Y%m%dT%H%M%S')}"
                     )
-                    # Reuse the 1h plot prepared during the email step for X
-                    # as well (user decision 2026-05-04). If plot_dir is None
-                    # (email failed), post text-only without an image.
-                    x_plot_path: Path | None = None
-                    if plot_dir is not None:
-                        win_60, _ = EMAIL_STACK_WINDOWS  # (60, 360)
-                        candidate = plot_dir / f"plot_{win_60}m.png"
-                        if candidate.exists():
-                            x_plot_path = candidate
+                    # User decision 2026-11-29: post text-only on X without
+                    # attaching the plot image (the white 4-panel operator plot
+                    # hurts mobile feed readability; email/Telegram plots stay
+                    # unchanged).
                     x_post = await self._dispatch_x_post(
                         sig=sig,
                         channel_name=channel_name,
                         reason=reason,
                         alert_id=x_alert_id,
                         llm_assessment=llm_assessment,
-                        media_path=x_plot_path,
+                        media_path=None,
                     )
                     if x_post is not None:
                         self._stats["x_post_emitted"] += 1
