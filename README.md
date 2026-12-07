@@ -5,160 +5,12 @@
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 
-This repository hosts **two cooperating systems** built on the same domain
-(stock market intelligence). Both are independently deployable and share only
-the repo root, secrets policy, and license.
-
-| Version | Name | What it does | Runtime | Status |
-|---|---|---|---|---|
-| **v0** | **AI Stock Market Analyst** | Conditional RAG chatbot over weekly US-market PDF reports. Streamlit UI. | Cloud Run (Streamlit container) | Live |
-| **v1** | **Cross-Market Anomaly Detection Daemon** | 24/7 watcher over CME futures, Polymarket, Hyperliquid, social X feed, and Trump Truth Social. Emits tiered alerts (Email / Telegram / public X feed) when several detectors fire in concert on the same symbol. | Cloud Run (always-on daemon) | Live |
-
-Skip to [v0 — AI Stock Market Analyst](#v0--ai-stock-market-analyst) or
-[v1 — Anomaly Detection Daemon](#v1--cross-market-anomaly-detection-daemon).
-
-> **Live X feed (auto-posted EMERGENCY alerts from v1):**
+> **Live X feed (auto-posted EMERGENCY alerts):**
 > 👉 **[@Trading-advisor on X](https://x.com/MarketCaptureAI)**
 
 ---
 
-# v0 — AI Stock Market Analyst
-
-**A specialized AI agent that provides stock market insights by combining RAG
-(Retrieval-Augmented Generation) with a "Smart Fallback" logic.**
-Unlike generic chatbots, this system rigorously filters off-topic questions and
-dynamically chooses between document-based answers and general financial
-knowledge.
-
-## v0.1  Project overview
-
-This project addresses the **hallucination and relevance issues** common in
-financial AI chatbots. It uses a **Conditional RAG Architecture** to:
-
-1. **Analyze user queries** for relevance to the stock market.
-2. **Retrieve verified data** from uploaded market reports (PDF/DOCX).
-3. **Smart Fallback** — if documents don't have the answer, fall back to the
-   LLM's general knowledge *only if* confidence is high.
-4. **Reject off-topic questions** (e.g., "How to cook pasta?") to maintain
-   professional integrity.
-
-### Key features
-
-- **Conditional RAG logic** — 4-tier decision making (RAG vs. Fallback vs. LLM
-  Feasibility Check vs. Reject).
-- **Finance-specific embeddings** — `baconnier/Finance2_embedding_small_en-V1.5`
-  for superior semantic matching in financial contexts.
-- **Smart fallback** — compares RAG quality vs. LLM quality to choose the best
-  answer source.
-- **Dockerized deployment** — ready for local or cloud deployment with a single
-  container.
-
-## v0.2  System architecture
-
-The system follows a modular pipeline:
-**Document Processing → Vector Store → Decision Engine (Advisor) → User Interface.**
-
-```mermaid
-graph TD
-    User[User Query] --> UI[Streamlit Interface]
-    UI --> Scorer{Relevance Score<br/>Sigmoid Transform}
-
-    Scorer -->|High ≥ 0.62| Tier1[Tier 1: RAG Mode]
-    Scorer -->|Medium 0.50-0.62| Tier2[Tier 2: Smart Fallback]
-    Scorer -->|Low 0.15-0.50| Tier3[Tier 3: LLM Feasibility]
-    Scorer -->|< 0.15| Tier4[Tier 4: Off-Topic]
-
-    Tier1 --> RAG[RAG Context]
-    Tier2 --> Compare[Compare RAG vs LLM]
-    Tier3 --> Check[LLM Feasibility Check]
-    Tier4 --> Reject[Reject Query]
-
-    RAG --> Answer[Final Answer]
-    Compare --> Answer
-    Check --> Answer
-    Reject --> Answer
-    Answer --> UI
-```
-
-> For more details, see [`docs/v0-market_summary/architecture.md`](docs/v0-market_summary/architecture.md).
-
-## v0.3  Tech stack
-
-- **Language**: Python 3.11
-- **LLM**: OpenAI GPT-5-mini (configurable)
-- **Vector DB**: ChromaDB
-- **Embeddings**: HuggingFace (`baconnier/Finance2_embedding_small_en-V1.5`)
-- **Frameworks**: LangChain, Streamlit
-- **Containerization**: Docker
-
-## v0.4  Getting started
-
-### Option 1 — Try the live demo
-
-**No installation required.** Access the deployed application directly:
-
-**[https://trading-advisor-961016411722.us-west2.run.app](https://trading-advisor-961016411722.us-west2.run.app)**
-
-> Deployed on Google Cloud Run for instant access.
-
-### Option 2 — Run with Docker
-
-```bash
-# 1. Build the image (build context = repo root)
-docker build -f Dockerfile.market_summary -t market-summary .
-
-# 2. Run the container with your OpenAI key
-docker run -p 8501:8501 -e OPENAI_API_KEY="sk-..." market-summary
-```
-
-Visit `http://localhost:8501`.
-
-### Option 3 — Run locally (code-only clone)
-
-```bash
-git clone https://github.com/ChangYeongJeong1103/trading-advisor.git
-cd trading-advisor
-
-pip install -r requirements_v0-market_summary.txt
-
-# .env in repo root — copy the template and fill in your OpenAI key
-cp .env.example .env
-# then edit .env and set OPENAI_API_KEY=sk-...
-
-# v0 code imports siblings as `from config import ...`, so run from inside src/market_summary/.
-cd src/market_summary
-streamlit run app_streamlit.py
-```
-
-> `.env.example` documents every variable used by both v0 and v1. For v0 you
-> only need `OPENAI_API_KEY` — leave the v1 block (SMTP, Telegram, Databento,
-> X API, …) empty.
-
-**Prepare runtime data (required).** This repo is code-only by default
-(`chroma_db/` and large generated artifacts are excluded). To run locally,
-provide one of the following:
-
-- a prebuilt `chroma_db/` folder under `src/market_summary/`, or
-- source PDFs under `data/market_summary/` and let the pipeline build
-  `chroma_db/` on first run.
-
-## v0.5  Performance & evaluation
-
-Hyperparameters were tuned through 100+ experiments over 6 representative
-queries covering all system tiers.
-
-| Metric | Value | Notes |
-|---|---|---|
-| **RAG Precision** | **92%** | Using Finance-specific embeddings |
-| **Off-Topic Rejection** | **98%** | Successfully blocks non-finance queries |
-| **Response Time** | **~2.5 s** | Average latency (P50) |
-
-> See [`docs/v0-market_summary/hyperparameter-tuning.md`](docs/v0-market_summary/hyperparameter-tuning.md)
-> for detailed experiment results.
-
----
-
-# v1 — Cross-Market Anomaly Detection Daemon
+# Cross-Market Anomaly Detection Daemon
 
 **A 24/7 anomaly detection system that watches CME futures, prediction markets,
 perpetual swaps, social signals, and the Trump Truth Social feed — and
@@ -175,7 +27,7 @@ insider-pattern match) are posted in real time as a 3-tweet thread:
 3. *Trader's view* — a 3-bullet LLM take on what the flow likely means and how
    to react prudently.
 
-## v1.1  What it does
+## 1. What it does
 
 The system continuously ingests **five independent data streams**, computes
 channel-specific anomaly features, and emits a tiered alert when several
@@ -191,15 +43,15 @@ The X auto-posting feature is the headline operational capability — anyone can
 follow the public X account and see the same anomaly signals (de-identified,
 no operator IDs) the moment they fire.
 
-## v1.2  Data sources & channels
+## 2. Data sources & channels
 
 | # | Channel | Source | What it watches |
 |---|---|---|---|
 | 1 | `cme` | Databento (live MDP3 trades) → GCS Parquet | CL (WTI), BZ (Brent), ES (S&P 500), GC (Gold). 1m / 2m / 5m rolling buckets, dual-trigger on max tier. |
 | 2 | `polymarket` | Polymarket public API | High-impact political / macro markets (e.g., Iran ceasefire, China tariff escalation). |
 | 3 | `hyperliquid` | Hyperliquid REST + WebSocket | Top perp coins (BTC, ETH, SOL …). New-wallet whale entries + cluster betting. |
-| 4 | `x` (social) | LLM-classified post stream | Pre-event narrative repetition across multiple verified accounts (matched against a historical case library). |
-| 5 | `truth_social` | Trump Truth Social public posts (5-min poll) | LLM (`gpt-5.4`) market-impact scoring of each new post against a 22-event Phase 1–6 reference DB (tariff / Iran / China / Fed / Russia-Ukraine policy moves). |
+| 4 | `x` (social) | LLM-classified post stream (`gpt-6.1-terra`) | Pre-event narrative repetition across multiple verified accounts (matched against a historical case library). |
+| 5 | `truth_social` | Trump Truth Social public posts (5-min poll) | LLM (`gpt-6.2-sol`) market-impact scoring of each new post against a 42-event reference DB (tariff / Iran / China / Fed / Russia-Ukraine policy moves). |
 
 Symbol → friendly name mapping (used in Email / Telegram subject lines):
 
@@ -215,7 +67,7 @@ X-channel friendly outputs strip ticker codes entirely (e.g., `BZQ5` →
 Truth Social signals use a `topic_slug` (e.g., `rare_earth_export_ban`,
 `mexico_canada_tariff`) for the same purpose.
 
-## v1.3  Detectors (per channel)
+## 3. Detectors (per channel)
 
 A signal becomes `EMERGENCY` only when **3 or more detectors fire concurrently**
 (`RISK_OFF` = 2, `WATCH` = 1). Channel 5 is the exception — it uses a single
@@ -245,14 +97,17 @@ LLM score with explicit thresholds (see below).
 - `panic_filter_v1` — downgrades panic-flow false positives.
 
 ### X (`channels/x/`)
-- LLM classifier matches incoming posts against a curated historical case
-  library (`X_ACCOUNTS`, `X_MAGNITUDE`, `X_WEIGHT`, `matched:<case>`,
-  `pre_event_alert`).
+- LLM classifier (`gpt-6.1-terra`) matches incoming posts against a curated
+  historical case library (`X_ACCOUNTS`, `X_MAGNITUDE`, `X_WEIGHT`,
+  `matched:<case>`, `pre_event_alert`).
+- Polls the X API v2 with `since_id` (last seen post per account), so a poll
+  with no new posts returns nothing and costs nothing under pay-per-use pricing.
 
 ### Truth Social (`channels/truth_social/`)
 - 5-minute poller against Trump's public Truth Social timeline.
-- LLM scorer (`gpt-5.4`, JSON mode) compares each new post against a 22-event
-  reference DB stored in `data/anomaly_detection/truthsocial/`. Outputs
+- LLM scorer (`gpt-6.2-sol`, JSON mode) compares each new post against a
+  42-event reference DB stored in `data/anomaly_detection/truthsocial/`
+  (bundled into the container image). Outputs
   `market_impact_score` (0–10), `topic_slug`, `category`, `key_tickers`, and a
   separate `insider_concern_score` (0–10) capturing potential information
   asymmetry.
@@ -261,7 +116,7 @@ LLM score with explicit thresholds (see below).
   - **RISK_OFF** — `impact_score 7–8` (S&P ±1–3 %; tariff or Iran/China policy).
   - **WATCH** — `impact_score 5–6` (suppressed from email; counted only).
 
-## v1.4  Alert pipeline
+## 4. Alert pipeline
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -302,7 +157,7 @@ carve-outs:
   for `EMERGENCY` only; lower tiers are suppressed to cut false positives
   around release time.
 
-## v1.5  Alert content (the part posted to X)
+## 5. Alert content (the part posted to X)
 
 Every `EMERGENCY` produces an LLM-assessed package shared by all three
 delivery channels:
@@ -330,14 +185,20 @@ On X this becomes a 3-tweet thread. On Email / Telegram the same content is
 rendered as structured rows (with a `fired_detectors` audit row, an inline
 1-hour and 6-hour timeline plot, and the user's local PT clock).
 
-## v1.6  Tech stack & deployment
+## 6. Tech stack & deployment
 
 - **Language**: Python 3.11.
 - **Runtime**: Google Cloud Run (us-west2), 1 instance, always-on.
 - **Storage**: Google Cloud Storage (CME trade Parquet), in-memory rolling
   buffers for everything else.
-- **Secrets**: Google Secret Manager (`OPENAI_API_KEY`, `DATABENTO_API_KEY`,
-  X API OAuth1 keys, SMTP password, Telegram bot token).
+- **Secrets**: Google Secret Manager (`DATABENTO_API_KEY`, X API OAuth1 keys,
+  SMTP password, Telegram bot token).
+- **OpenAI auth**: Workload Identity Federation — no OpenAI API key in
+  production. The Cloud Run service account's Google ID token is exchanged for
+  a short-lived OpenAI access token (`openai>=3.65`, see
+  `src/anomaly_detection/core/openai_client.py`). Enabled by setting
+  `OPENAI_IDENTITY_PROVIDER_ID` and `OPENAI_SERVICE_ACCOUNT_ID`; local dev
+  falls back to `OPENAI_API_KEY` in `.env`.
 - **External APIs**: Databento, Polymarket, Hyperliquid, X v2, OpenAI, Truth
   Social (public), SMTP (Gmail), Telegram Bot.
 - **Dependencies**: see `requirements_v1-anomaly_detection.txt`.
@@ -359,7 +220,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 # → {"ok": true, "uptime_s": ..., "cycles_run": ...}
 ```
 
-## v1.7  X auto-post — operational notes
+## 7. X auto-post — operational notes
 
 - **Authentication** — OAuth 1.0a (Consumer key/secret + Access token/secret
   with **Read & Write** permissions) stored in Secret Manager.
@@ -377,7 +238,7 @@ curl -H "Authorization: Bearer $TOKEN" \
   posting off entirely. `X_POST_DRY_RUN=true` renders the thread but skips
   the API call (useful for local iteration).
 
-## v1.8  Acknowledgements & calibration
+## 8. Acknowledgements & calibration
 
 The detector thresholds were calibrated against historical insider events
 (3/23 Iran strike pause, 4/17 Hormuz open, 4/21 Trump-Iran fractured, 4/9
@@ -388,7 +249,7 @@ calibration.
 
 LLM assessments use a static prompt with a curated historical case library
 kept in [`data/anomaly_detection/historical_events/`](data/anomaly_detection/historical_events/);
-the Truth Social channel additionally uses a 22-event reference DB in
+the Truth Social channel additionally uses a 42-event reference DB in
 [`data/anomaly_detection/truthsocial/`](data/anomaly_detection/truthsocial/).
 The prompt is cache-friendly and the assessor lazily initializes.
 
@@ -398,25 +259,16 @@ The prompt is cache-friendly and the assessor lazily initializes.
 
 ```text
 trading-advisor/
-├── README.md                              ← this file (v0 + v1 combined)
+├── README.md                              ← this file
 ├── LICENSE                                ← MIT
-├── Dockerfile.market_summary              ← v0 Streamlit image
-├── Dockerfile.anomaly_detection           ← v1 daemon image (multi-stage)
-├── cloudbuild.anomaly_detection.yaml      ← Cloud Build config for v1
-├── requirements_v0-market_summary.txt     ← v0 deps (Streamlit + LangChain)
-├── requirements_v1-anomaly_detection.txt  ← v1 deps (Databento, OpenAI, …)
-├── config/                                ← v1 runtime config
+├── Dockerfile.anomaly_detection           ← daemon image (multi-stage)
+├── cloudbuild.anomaly_detection.yaml      ← Cloud Build config
+├── requirements_v1-anomaly_detection.txt  ← deps (Databento, OpenAI, …)
+├── config/                                ← runtime config
 │   ├── watchlist.yaml                     ← Polymarket / HL / CME tickers
 │   ├── x_few_shot.yaml                    ← X channel LLM examples
 │   └── x_keywords.yaml                    ← X channel keyword priors
 ├── docs/
-│   ├── v0-market_summary/                 ← RAG architecture + tuning
-│   │   ├── architecture.md
-│   │   ├── api-reference.md
-│   │   ├── conditional-rag.md
-│   │   ├── embedding-strategy.md
-│   │   ├── hyperparameter-tuning.md
-│   │   └── error_handling.md
 │   └── v1-anomaly_detection/              ← daemon design + ops
 │       ├── anomaly-architecture.md
 │       ├── anomaly-detection-math.md
@@ -426,18 +278,9 @@ trading-advisor/
 │       ├── replay-framework.md
 │       ├── cloud-run-deploy.md
 │       └── operations-monitoring.md
-├── notebooks/                             ← v0 hyperparameter experiments
-├── screenshoot/                           ← v0 demo screenshots
 ├── src/
-│   ├── market_summary/                    ← v0
-│   │   ├── __init__.py
-│   │   ├── advisor.py                     ← Conditional RAG decision logic
-│   │   ├── app_streamlit.py               ← Streamlit UI entry point
-│   │   ├── config.py                      ← v0 hyperparameters
-│   │   ├── document_pipeline.py           ← PDF/DOCX → vector store
-│   │   └── logging_utils.py
-│   └── anomaly_detection/                 ← v1
-│       ├── core/                          ← Pydantic schemas, config loader
+│   └── anomaly_detection/
+│       ├── core/                          ← Pydantic schemas, config loader, OpenAI (WIF) client
 │       ├── channels/                      ← per-source ingest + detectors
 │       │   ├── cme/                       ← Databento streamer + insider scan
 │       │   ├── polymarket/                ← API poller + wallet attribution
@@ -460,29 +303,20 @@ trading-advisor/
 │   └── anomaly/
 │       └── channel_logos/                 ← inline brand logos (email)
 └── data/
-    ├── market_summary/                    ← v0 source PDFs (RAG)
-    └── anomaly_detection/                 ← v1 reference DBs (tracked)
+    └── anomaly_detection/                 ← reference DBs (tracked)
         ├── historical_events/             ← Channel 1–3 insider event library
         ├── truthsocial/                   ← Channel 5 Trump TS reference DB
         ├── polymarket_baseline/           ← market activity baseline
         └── hl_wallet/                     ← Hyperliquid wallet score baseline
 ```
 
-Runtime artifacts (raw Databento ticks, replay outputs, chroma_db, alert
-previews, etc.) are excluded by `.gitignore`. See it for the full list.
+Runtime artifacts (raw Databento ticks, replay outputs, alert previews, etc.)
+are excluded by `.gitignore`. See it for the full list.
 
 ---
 
 # Future work
 
-**v0:**
-- [ ] Integrate real-time stock price APIs (AlphaVantage, Finnhub, …) and
-      broaden the ingestion to multiple news sources (Reuters, Bloomberg,
-      Politico, FT) plus macro feeds (FRED, BEA, BLS, OPEC, IEA) so the
-      advisor reasons over both price action *and* the surrounding narrative.
-- [ ] Add user authentication for personalized portfolios.
-
-**v1:**
 - [ ] **Interactive post-detection discussion** — once an EMERGENCY fires,
       let the operator continue the conversation with the LLM assessor
       directly in the alert thread (follow-up questions, "what if" scenarios,
