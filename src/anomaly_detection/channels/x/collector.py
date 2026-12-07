@@ -37,11 +37,14 @@ Post payload format (compatible with parser.py + stage1_filter + llm_classifier)
   }
 
 ────────────────────────────────────────────────────────────────────────
-Dedupe:
+Dedupe & cost optimization (v0.8.28):
 
   · per-account `last_seen_id` (in-memory) — prevents re-emitting the same post.
-  · Only emit posts with id greater than last_seen_id (X snowflake id = chronological).
-  · On the first fetch, emit only the most recent 1 post (avoid initial backlog flood).
+  · When `last_seen_id > 0`, passes `since_id` to `/2/users/{id}/tweets` so
+    empty polls return `result_count=0` ($0 PAYG charge) and UTC midnight
+    dedup rollovers never re-bill already-seen tweets or media expansions.
+  · On the first fetch (`last_seen_id == 0`), requests X API's minimum
+    (`max_results=5`) and emits only the newest 1 post (avoids backlog burst).
   · user_id (`/2/users/by/username`) is cached in-memory — one call per account.
 
 ────────────────────────────────────────────────────────────────────────
@@ -206,14 +209,17 @@ class XCollector:
             return []
 
         try:
-            posts = await self._x_api_fetch(username)
+            posts = await self._x_api_fetch(
+                username,
+                since_id=last_seen if last_seen > 0 else None,
+            )
         except Exception as e:
             logger.warning(
                 "XCollector: X API fetch failed for %s: %s", username, e,
             )
             return []
 
-        # Dedupe — only ids greater than last_seen_id
+        # Dedupe — only ids greater than last_seen_id (belt-and-suspenders guard)
         new_posts = [p for p in posts if int(p["id"]) > last_seen]
         if new_posts:
             max_id = max(int(p["id"]) for p in new_posts)
@@ -229,8 +235,13 @@ class XCollector:
     # ─────────────────────────────────────────────────────────────────
     # X API v2 (httpx, async)
     # ─────────────────────────────────────────────────────────────────
-    async def _x_api_fetch(self, username: str) -> list[dict[str, Any]]:
-        """Fetch latest N tweets for one account via X API v2."""
+    async def _x_api_fetch(
+        self,
+        username: str,
+        *,
+        since_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch new tweets for one account via X API v2 (supports `since_id`)."""
         if not self._bearer or self._http_client is None:
             return []
 
@@ -240,14 +251,23 @@ class XCollector:
             return []
 
         # 2) Fetch tweets
+        #    · Initial seed call (since_id=None) only emits the newest 1 tweet,
+        #      so request X API's minimum (5) to minimize initial read cost.
+        #    · Subsequent calls pass since_id so X returns only unseen tweets
+        #      (result_count=0 → $0 PAYG charge).
+        effective_max = (
+            5 if since_id is None else min(max(5, self._max_per_account), 100)
+        )
         url = f"https://api.twitter.com/2/users/{user_id}/tweets"
         headers = {"Authorization": f"Bearer {self._bearer}"}
         params: dict[str, Any] = {
-            "max_results": min(max(5, self._max_per_account), 100),
+            "max_results": effective_max,
             "tweet.fields": "created_at,attachments,public_metrics",
             "expansions": "attachments.media_keys",
             "media.fields": "url,preview_image_url,type",
         }
+        if since_id is not None and since_id > 0:
+            params["since_id"] = str(since_id)
 
         try:
             r = await self._http_client.get(url, headers=headers, params=params)
@@ -256,6 +276,9 @@ class XCollector:
             raise RuntimeError(f"X API tweets request failed: {e}") from e
 
         if r.status_code != 200:
+            # If an aged-out since_id ever triggers 400, reset state so next cycle re-seeds cleanly
+            if r.status_code == 400 and since_id is not None:
+                self._last_seen_id.pop(username, None)
             error_text = f"X API tweets returned {r.status_code}: {r.text[:200]}"
             await X_API_HEALTH.record_failure(source="x_collector", error=error_text)
             raise RuntimeError(error_text)

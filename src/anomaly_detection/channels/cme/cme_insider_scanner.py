@@ -283,6 +283,30 @@ class CMEInsiderScanner:
         )
 
     # ─────────────────────────────────────────────────────────────────
+    # Health / freshness
+    # ─────────────────────────────────────────────────────────────────
+    def latest_read_ts(self) -> datetime | None:
+        """Last time the whole chain (streamer → GCS → scanner) succeeded.
+
+        `_last_read_ts[symbol]` is the ts of the newest trade the scanner
+        actually read from GCS. For a trade (ts=T) to exist there:
+          (1) CMELiveStreamer must have written it to GCS, and
+          (2) the scanner must have read it back from GCS,
+        so this value means "the last time both steps succeeded".
+
+        weekly_digest's 'Last event age' column uses it, so you can see at a
+        glance whether live market trades are flowing end to end.
+
+        Returns:
+            The most recent last_read_ts across all symbols, or None if
+            nothing has been read yet.
+        """
+        # max() on an empty dict raises ValueError → return None instead.
+        if not self._last_read_ts:
+            return None
+        return max(self._last_read_ts.values())
+
+    # ─────────────────────────────────────────────────────────────────
     # Warmup
     # ─────────────────────────────────────────────────────────────────
     async def _warmup_backfill(self) -> None:

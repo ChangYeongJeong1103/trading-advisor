@@ -247,7 +247,33 @@ class CMEChannel(Channel):
     # ─────────────────────────────────────────────────────────────────
     @property
     def last_event_ts(self) -> datetime | None:
-        return self._last_event_ts
+        """Last time the channel saw a 'sign of life'.
+
+        Returns the newer of two sources:
+          1. self._last_event_ts — ts of the last TV webhook / insider signal.
+             (Only updated when an anomaly fires — normally does not move.)
+          2. insider_scanner.latest_read_ts() — ts of the last trade the
+             scanner successfully read from GCS. This keeps advancing while
+             trade data flows, even with no anomaly, i.e. "the last time the
+             CME live data chain (streamer → GCS → scanner) succeeded".
+
+        weekly_digest's 'Last event age' uses this value, so in normal
+        (no-anomaly) times it shows that data is still arriving. Without a
+        scanner (mock/test) only _last_event_ts is used.
+        """
+        candidates: list[datetime] = []
+        if self._last_event_ts is not None:
+            candidates.append(self._last_event_ts)
+
+        # If the scanner is wired, include its freshness too.
+        if self._insider_scanner is not None:
+            scanner_ts = self._insider_scanner.latest_read_ts()
+            if scanner_ts is not None:
+                candidates.append(scanner_ts)
+
+        if not candidates:
+            return None
+        return max(candidates)
 
     @property
     def is_running(self) -> bool:

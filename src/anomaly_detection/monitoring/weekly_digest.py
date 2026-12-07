@@ -149,65 +149,10 @@ async def weekly_digest_loop(
     except asyncio.CancelledError:
         logger.info("weekly_digest: loop cancelled — shutting down")
         raise
-    """Background task — 매주 한 번 health digest 이메일 발송.
-
-    Args:
-        registry: 모든 component 가 등록된 HealthRegistry.
-        dispatch_health_alert: 보통 `ChannelAlertDispatcher.dispatch_health_alert`.
-        channels: 채널 이름 → 채널 객체. snapshot 의 last_event_age_seconds
-            보강에 사용 (registry 의 last_event_ts 만 쓰면 누락되는 채널이 있을
-            수 있음). None 이면 registry 정보만 사용.
-        timezone_name: IANA tz name. 기본 "America/Los_Angeles".
-        weekday: 0=Mon … 6=Sun. 기본 0.
-        hour / minute: 발송 시각 (해당 tz 기준).
-        tick_seconds: 발송 시각 검사 주기. 운영 60s 가 적당. 테스트에선 짧게.
-
-    Cancellation:
-        asyncio.CancelledError 받으면 즉시 종료.
-    """
-    tz = ZoneInfo(timezone_name)
-    next_at = _next_run_at(
-        now=datetime.now(tz), weekday=weekday, hour=hour, minute=minute,
-    )
-    logger.info(
-        "weekly_digest: started — next run at %s (%s)",
-        next_at.isoformat(), timezone_name,
-    )
-
-    try:
-        while True:
-            now_local = datetime.now(tz)
-            if now_local >= next_at:
-                try:
-                    await _run_once(
-                        registry=registry,
-                        dispatch_health_alert=dispatch_health_alert,
-                        channels=channels or {},
-                        sent_at=now_local,
-                    )
-                except Exception as e:  # noqa: BLE001 — alert path best-effort
-                    logger.exception("weekly_digest: run failed — %s", e)
-
-                # 다음 발송 시각 — 이번에 발송한 시각 기준 1주 뒤.
-                next_at = _next_run_at(
-                    now=now_local + timedelta(minutes=1),
-                    weekday=weekday,
-                    hour=hour,
-                    minute=minute,
-                )
-                logger.info(
-                    "weekly_digest: next run at %s (%s)",
-                    next_at.isoformat(), timezone_name,
-                )
-
-            await asyncio.sleep(tick_seconds)
-    except asyncio.CancelledError:
-        logger.info("weekly_digest: loop cancelled — shutting down")
-        raise
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Internal helpers — pure 함수로 테스트 용이.
+# Internal helpers — pure functions, easy to test.
 # ─────────────────────────────────────────────────────────────────────
 def _next_run_at(
     *,

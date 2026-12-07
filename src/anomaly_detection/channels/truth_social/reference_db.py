@@ -73,6 +73,8 @@ from typing import Any
 
 import yaml
 
+from ...core.openai_client import make_async_openai, openai_credentials_available
+
 logger = logging.getLogger(__name__)
 
 
@@ -423,16 +425,18 @@ class TruthSocialReferenceDB:
         """Lazy AsyncOpenAI client."""
         if self._openai_client is not None:
             return self._openai_client
-        if not self._openai_api_key:
+        if not openai_credentials_available(self._openai_api_key):
             raise RuntimeError(
                 "TruthSocialReferenceDB: enable_embedding=True but "
-                "OPENAI_API_KEY is missing.",
+                "neither OPENAI_API_KEY nor WIF is configured.",
             )
         try:
-            from openai import AsyncOpenAI  # type: ignore[import-not-found]
+            # WIF on Cloud Run, API key locally — selected automatically.
+            # In WIF mode the OpenAI mapping needs the Embeddings permission
+            # (otherwise retrieve() falls back to keyword-only).
+            self._openai_client = make_async_openai(api_key=self._openai_api_key or None)
         except ModuleNotFoundError as e:
             raise RuntimeError("openai package not installed") from e
-        self._openai_client = AsyncOpenAI(api_key=self._openai_api_key)
         return self._openai_client
 
     async def _embed_one(self, text: str) -> list[float]:

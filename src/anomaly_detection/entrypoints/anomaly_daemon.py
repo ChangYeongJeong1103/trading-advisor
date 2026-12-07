@@ -77,6 +77,7 @@ from ..channels.polymarket import PolymarketChannel
 from ..channels.truth_social import TruthSocialChannel
 from ..channels.x import MockXCollector, XChannel, XCollector
 from ..core.config import AnomalyConfig, load_config
+from ..core.openai_client import openai_credentials_available
 from ..core.orchestrator import AnomalyOrchestrator
 from ..core.registry import ChannelRegistry
 from ..core.schemas import (
@@ -350,11 +351,12 @@ class AnomalyDaemon:
         # EMERGENCY alerts. If OPENAI_API_KEY is missing, assessor.enabled=False
         # auto-disables → email still sends, just without the "LLM Assess" row.
         # RISK_OFF / WATCH are skipped by the dispatcher (cost saving).
+        # v0.8.29: Cloud Run also runs keyless via WIF, so gate on key OR WIF.
         openai_key_for_llm = self.config.secrets.openai_api_key
         self.llm_alert_assessor: LLMAlertAssessor | None
-        if openai_key_for_llm:
+        if openai_credentials_available(openai_key_for_llm):
             self.llm_alert_assessor = LLMAlertAssessor(
-                api_key=openai_key_for_llm,
+                api_key=openai_key_for_llm or None,
                 # v0.8.27 (user decision 2026-11-29): upgrade gpt-5.4 → gpt-6.2-sol.
                 # Two generations newer while also cheaper ($2/$10 per 1M tokens).
                 model="gpt-6.2-sol",
@@ -362,8 +364,8 @@ class AnomalyDaemon:
         else:
             logger.warning(
                 "llm_alert_assessor_disabled",
-                reason="OPENAI_API_KEY not set — EMERGENCY email will be sent "
-                "without LLM Assess row (non-fatal)",
+                reason="OPENAI_API_KEY not set and WIF not configured — EMERGENCY "
+                "email will be sent without LLM Assess row (non-fatal)",
             )
             self.llm_alert_assessor = None
 
@@ -601,10 +603,11 @@ class AnomalyDaemon:
             x_accounts = self.config.watchlist.x_accounts
             openai_key = self.config.secrets.openai_api_key
 
-            if not openai_key:
+            if not openai_credentials_available(openai_key):
                 logger.warning(
                     "channel_x_skipped",
-                    reason="OPENAI_API_KEY not set — X channel requires LLM classifier",
+                    reason="OPENAI_API_KEY not set and WIF not configured — "
+                    "X channel requires LLM classifier",
                 )
             elif not x_accounts:
                 logger.warning(
@@ -629,7 +632,7 @@ class AnomalyDaemon:
                 ch_x = XChannel(
                     collector=collector,
                     accounts=x_accounts,
-                    openai_api_key=openai_key,
+                    openai_api_key=openai_key or None,
                     raw_store=self.raw_store,
                 )
                 self.registry.register(ch_x)
@@ -651,10 +654,11 @@ class AnomalyDaemon:
         # If watchlist.truth_social_accounts is empty, default to ["realDonaldTrump"].
         if self.config.channel_enabled(CHANNEL_TRUTH_SOCIAL):
             openai_key = self.config.secrets.openai_api_key
-            if not openai_key:
+            if not openai_credentials_available(openai_key):
                 logger.warning(
                     "channel_truth_social_skipped",
-                    reason="OPENAI_API_KEY not set — Truth Social requires LLM scorer",
+                    reason="OPENAI_API_KEY not set and WIF not configured — "
+                    "Truth Social requires LLM scorer",
                 )
             else:
                 # v1 is single-account (Trump) only — use the collector default as-is.
@@ -664,7 +668,7 @@ class AnomalyDaemon:
                 # fetch failures / recoveries page via the dispatcher's
                 # dispatch_health_alert path (never Telegram / X).
                 ch_truth = TruthSocialChannel(
-                    openai_api_key=openai_key,
+                    openai_api_key=openai_key or None,
                     raw_store=self.raw_store,
                     enable_embedding=True,
                     health_alert_cb=self.channel_dispatcher.dispatch_health_alert,

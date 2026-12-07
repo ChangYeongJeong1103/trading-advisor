@@ -67,6 +67,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ...core.openai_client import make_async_openai, openai_credentials_available
 from ...core.schemas import (
     CHANNEL_TRUTH_SOCIAL,
     ChannelSignal,
@@ -335,12 +336,13 @@ class TruthSocialLLMScorer:
     def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
-        if not self._api_key:
+        if not openai_credentials_available(self._api_key):
             raise RuntimeError(
-                "TruthSocialLLMScorer: OPENAI_API_KEY not provided.",
+                "TruthSocialLLMScorer: OPENAI_API_KEY not provided and WIF not configured.",
             )
         assert AsyncOpenAI is not None  # after _OPENAI_AVAILABLE check
-        self._client = AsyncOpenAI(api_key=self._api_key, timeout=self._timeout_s)
+        # WIF on Cloud Run, API key locally — selected automatically.
+        self._client = make_async_openai(api_key=self._api_key, timeout=self._timeout_s)
         return self._client
 
     # ────────────────────────────────────────────────────────────────

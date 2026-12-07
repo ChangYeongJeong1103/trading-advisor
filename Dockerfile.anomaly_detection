@@ -79,6 +79,11 @@ RUN pip install --no-index --find-links=/wheels -r requirements_v1-anomaly_detec
 COPY src/anomaly_detection/ ./src/anomaly_detection/
 COPY config/ ./config/
 COPY assets/anomaly/ ./assets/anomaly/
+# Truth Social reference-event DB (~2.4MB, v0.8.30). reference_db.py reads
+# _REPO_ROOT/data/anomaly/truthsocial/ (v1.md + raw jsonl + embedding cache);
+# without it the channel silently runs with 0 reference events. This repo keeps
+# the files under data/anomaly_detection/, so copy them to the path the code reads.
+COPY data/anomaly_detection/truthsocial/ ./data/anomaly/truthsocial/
 
 # Data dir — /tmp is ephemeral on Cloud Run. For durable storage, mount a
 # GCS FUSE volume (see the deployment guide).

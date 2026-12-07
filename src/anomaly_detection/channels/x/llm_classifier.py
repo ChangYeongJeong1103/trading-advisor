@@ -76,6 +76,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...alerts.llm_health import LLM_HEALTH
+from ...core.openai_client import make_async_openai
 from ...core.schemas import (
     CHANNEL_X,
     ChannelSignal,
@@ -347,7 +348,8 @@ class LLMClassifier:
 
         # Lazy creation — instantiate the client on first call
         if self._client is None:
-            self._client = AsyncOpenAI(
+            # WIF on Cloud Run, API key locally — selected automatically.
+            self._client = make_async_openai(
                 api_key=self._api_key,
                 timeout=self._timeout_s,
             )

@@ -50,7 +50,7 @@ dune-client             # Polymarket replay — historical trades fetch (P10 rep
 # No additional dependency needed (httpx is already declared above).
 
 # ---------- LLM (X channel Stage-2 classifier, P9.4) ----------
-openai                  # GPT-5.4 async client + vision + JSON mode (llm_classifier)
+openai>=3.65.0          # async client + vision + JSON mode; 3.65+ = Workload Identity Federation (core/openai_client.py)
 
 # ---------- GCP ----------
 google-cloud-storage    # GCS bucket read (enricher) + write (streamer on VM)

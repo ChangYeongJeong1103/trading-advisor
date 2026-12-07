@@ -65,6 +65,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..core.openai_client import auth_mode, make_async_openai, openai_credentials_available
 from ..core.schemas import ChannelSignal, Tier
 from .llm_health import LLM_HEALTH
 
@@ -419,8 +420,8 @@ class LLMAlertAssessor:
         }
         logger.info(
             "LLMAlertAssessor: initialized (model=%s, openai_available=%s, "
-            "api_key_set=%s)",
-            self._model, _OPENAI_AVAILABLE, bool(self._api_key),
+            "auth=%s)",
+            self._model, _OPENAI_AVAILABLE, auth_mode(self._api_key),
         )
 
     @property
@@ -429,8 +430,8 @@ class LLMAlertAssessor:
 
     @property
     def enabled(self) -> bool:
-        """assess() actually calls only when both OpenAI SDK and API key exist."""
-        return _OPENAI_AVAILABLE and bool(self._api_key)
+        """assess() actually calls only when the OpenAI SDK and a credential (API key or WIF) exist."""
+        return _OPENAI_AVAILABLE and openai_credentials_available(self._api_key)
 
     async def assess(
         self, signal: ChannelSignal,
@@ -487,7 +488,8 @@ class LLMAlertAssessor:
             raise RuntimeError("openai SDK not installed")
 
         if self._client is None:
-            self._client = AsyncOpenAI(
+            # WIF on Cloud Run, API key locally — selected automatically.
+            self._client = make_async_openai(
                 api_key=self._api_key, timeout=self._timeout_s,
             )
 
